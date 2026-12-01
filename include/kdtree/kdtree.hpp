@@ -104,26 +104,49 @@ void make_kdtree_helper(RandomAccessIterator begin, RandomAccessIterator end, di
 }
 
 template <class RandomAccessIterator>
-void print_kdtree_node_helper(std::ostream &os, RandomAccessIterator median, depth_type depth,
-                              std::size_t node_count) {
-  using coordinate_type = decltype(*(median->cbegin()));
+void print_kdtree_point_helper(std::ostream &os, RandomAccessIterator it) {
+  using coordinate_type = decltype(*(it->cbegin()));
   os << "(";
-  std::copy(median->cbegin(), median->cend() - 1, std::ostream_iterator<coordinate_type>(os, ","));
-  os << *(median->cend() - 1) << ") [d=" << depth << ",n=" << node_count << "]";
+  std::copy(it->cbegin(), it->cend() - 1, std::ostream_iterator<coordinate_type>(os, ","));
+  os << *(it->cend() - 1) << ")";
 }
 
 template <class RandomAccessIterator>
+void print_kdtree_node_helper(std::ostream &os, RandomAccessIterator node, depth_type depth,
+                              std::size_t node_count) {
+  print_kdtree_point_helper(os, node);
+  os << " [d=" << depth << ",n=" << node_count << "]";
+}
+
+// Mirrors make_kdtree_helper: a subrange of more than LeafThreshold points is
+// split at its median, and anything smaller is an unpartitioned leaf bucket.
+// A one-point bucket prints like an interior node, so LeafThreshold == 1
+// reproduces the classic fully recursive layout.
+template <std::size_t LeafThreshold, class RandomAccessIterator>
 void print_kdtree_helper(std::ostream &os, RandomAccessIterator begin, RandomAccessIterator end,
                          depth_type depth) {
   using diff_t = typename std::iterator_traits<RandomAccessIterator>::difference_type;
   auto n = static_cast<std::size_t>(end - begin);
-  if (n > 0) {
+  if (n == 0) {
+    return;
+  }
+  std::fill_n(std::ostream_iterator<std::string>(os), depth, " | ");
+  if (n == 1) {
+    print_kdtree_node_helper(os, begin, depth, n);
+    os << "\n";
+  } else if (n <= LeafThreshold) {
+    os << "leaf [d=" << depth << ",n=" << n << "]:";
+    for (auto it = begin; it != end; ++it) {
+      os << ' ';
+      print_kdtree_point_helper(os, it);
+    }
+    os << "\n";
+  } else {
     RandomAccessIterator median = begin + static_cast<diff_t>(n / 2);
-    std::fill_n(std::ostream_iterator<std::string>(os), depth, " | ");
     print_kdtree_node_helper(os, median, depth, n);
     os << "\n";
-    print_kdtree_helper(os, begin, median, depth + 1);
-    print_kdtree_helper(os, median + diff_t{1}, end, depth + 1);
+    print_kdtree_helper<LeafThreshold>(os, begin, median, depth + 1);
+    print_kdtree_helper<LeafThreshold>(os, median + diff_t{1}, end, depth + 1);
   }
 }
 
@@ -331,12 +354,22 @@ void make_kdtree(RandomAccessIterator begin, RandomAccessIterator end) {
 /**
  * @brief Print the k-d tree structure to an output stream.
  *
- * Produces a human-readable indented representation showing each node's
- * coordinates, splitting depth, and subtree size.
+ * Produces a human-readable indented representation of the tree exactly as
+ * make_kdtree built it. Each splitting node prints as `(x,y,...) [d=D,n=N]`,
+ * where D is its depth and N its subtree size. A leaf bucket of two or more
+ * points, which make_kdtree leaves unpartitioned, prints on one line as
+ * `leaf [d=D,n=N]: (..) (..) ...` in storage order. A single point prints as a
+ * node.
+ *
+ * @tparam LeafThreshold Must match the value used during construction (0 = auto).
+ *         Mismatched values print a structure the tree does not have.
  */
-template <class RandomAccessIterator>
+template <std::size_t LeafThreshold = 0, class RandomAccessIterator>
 void print_kdtree(std::ostream &os, RandomAccessIterator begin, RandomAccessIterator end) {
-  detail::print_kdtree_helper(os, begin, end, 0);
+  using value_type = typename std::iterator_traits<RandomAccessIterator>::value_type;
+  constexpr std::size_t threshold =
+      (LeafThreshold == 0) ? detail::default_leaf_threshold<value_type>() : LeafThreshold;
+  detail::print_kdtree_helper<threshold>(os, begin, end, 0);
 }
 
 /**
