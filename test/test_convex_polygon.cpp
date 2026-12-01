@@ -2,6 +2,7 @@
 #include <ranges>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -42,6 +43,18 @@ TEST_CASE("convex_polygon rejects fewer than 3 points", "[polygon][construction]
   REQUIRE_THROWS(kdtree::convex_polygon<double>(pts.begin(), pts.end()));
 }
 
+TEST_CASE("convex_polygon too-few-points message is intact", "[polygon][construction]") {
+  std::vector<point> pts = {point(0.0, 0.0), point(1.0, 1.0)};
+  std::string message;
+  try {
+    kdtree::convex_polygon<double> const poly(pts.begin(), pts.end());
+  } catch (std::out_of_range const &e) {
+    message = e.what();
+  }
+  REQUIRE(message ==
+          "kdtree::convex_polygon requires a minimum of 3 points but only 2 were observed");
+}
+
 TEST_CASE("convex_polygon rejects collinear points", "[polygon][construction]") {
   std::vector<point> pts = {point(0.0, 0.0), point(1.0, 1.0), point(2.0, 2.0)};
   REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
@@ -51,6 +64,80 @@ TEST_CASE("convex_polygon rejects non-convex polygon", "[polygon][construction]"
   // A non-convex quadrilateral (bowtie / self-intersecting)
   std::vector<point> pts = {point(0.0, 0.0), point(2.0, 2.0), point(2.0, 0.0), point(0.0, 2.0)};
   REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
+}
+
+TEST_CASE("convex_polygon rejects a reflex vertex at every position", "[polygon][construction]") {
+  // A square with a dent: (1,1) is a reflex vertex. Every rotation of the
+  // vertex sequence must be rejected, including the ones that place the
+  // reflex vertex at the wrap-around (first or last position).
+  std::vector<point> const dented = {point(1.0, 1.0), point(0.0, 0.0), point(2.0, 0.0),
+                                     point(2.0, 2.0), point(0.0, 2.0)};
+  for (std::size_t shift = 0; shift < dented.size(); ++shift) {
+    std::vector<point> pts = dented;
+    std::ranges::rotate(pts, pts.begin() + static_cast<std::ptrdiff_t>(shift));
+    INFO("rotation " << shift);
+    REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
+    std::ranges::reverse(pts);
+    REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
+  }
+}
+
+TEST_CASE("convex_polygon rejects a self-intersecting star", "[polygon][construction]") {
+  // A pentagram turns the same way at every vertex but winds twice around its
+  // center, so it is not a convex (or even simple) polygon.
+  std::vector<point> const star = {point(0.0, 10.0), point(-5.88, -8.09), point(9.51, 3.09),
+                                   point(-9.51, 3.09), point(5.88, -8.09)};
+  for (std::size_t shift = 0; shift < star.size(); ++shift) {
+    std::vector<point> pts = star;
+    std::ranges::rotate(pts, pts.begin() + static_cast<std::ptrdiff_t>(shift));
+    INFO("rotation " << shift);
+    REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
+    std::ranges::reverse(pts);
+    REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
+  }
+}
+
+TEST_CASE("convex_polygon rejects an integer self-intersecting star", "[polygon][construction]") {
+  // Heptagram {7/2} on integer coordinates: every turn is a left turn.
+  using ipoint = kdtree::point<int, 2>;
+  std::vector<ipoint> const hull = {ipoint(10, 0),  ipoint(6, 8),    ipoint(-2, 10), ipoint(-9, 4),
+                                    ipoint(-9, -4), ipoint(-2, -10), ipoint(6, -8)};
+  std::vector<ipoint> star;
+  star.reserve(hull.size());
+  for (std::size_t i = 0; i < hull.size(); ++i) {
+    star.push_back(hull[(i * 2) % hull.size()]);
+  }
+  REQUIRE_THROWS_AS(kdtree::convex_polygon<int>(star.begin(), star.end()), std::runtime_error);
+  REQUIRE_NOTHROW(kdtree::convex_polygon<int>(hull.begin(), hull.end()));
+}
+
+TEST_CASE("convex_polygon rejects a collinear spike", "[polygon][construction]") {
+  // (3,0) -> (2,0) doubles back along the bottom edge: a zero-area spike.
+  std::vector<point> pts = {point(0.0, 0.0), point(3.0, 0.0), point(2.0, 0.0), point(2.0, 2.0),
+                            point(0.0, 2.0)};
+  REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
+}
+
+TEST_CASE("convex_polygon accepts every rotation of a convex polygon", "[polygon][construction]") {
+  std::vector<point> const hexagon = {point(2.0, 0.0),  point(1.0, 1.7),   point(-1.0, 1.7),
+                                      point(-2.0, 0.0), point(-1.0, -1.7), point(1.0, -1.7)};
+  for (std::size_t shift = 0; shift < hexagon.size(); ++shift) {
+    std::vector<point> pts = hexagon;
+    std::ranges::rotate(pts, pts.begin() + static_cast<std::ptrdiff_t>(shift));
+    INFO("rotation " << shift);
+    REQUIRE_NOTHROW(kdtree::convex_polygon<double>(pts.begin(), pts.end()));
+    std::ranges::reverse(pts);
+    REQUIRE_NOTHROW(kdtree::convex_polygon<double>(pts.begin(), pts.end()));
+  }
+}
+
+TEST_CASE("convex_polygon accepts a collinear vertex on an edge", "[polygon][construction]") {
+  // (1,0) lies on the bottom edge; a straight-through vertex is not reflex.
+  std::vector<point> pts = {point(0.0, 0.0), point(1.0, 0.0), point(2.0, 0.0), point(2.0, 2.0),
+                            point(0.0, 2.0)};
+  kdtree::convex_polygon<double> poly(pts.begin(), pts.end());
+  REQUIRE(poly.size() == 5);
+  REQUIRE(poly.contains(point(1.0, 1.0)));
 }
 
 // ============================================================
