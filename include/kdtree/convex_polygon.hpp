@@ -31,7 +31,9 @@ template <typename T> double direction_product(point<T, 2> p0, point<T, 2> p1, p
  * (fewer than 3 vertices, all vertices collinear, a reflex vertex, an edge that
  * doubles back on its predecessor, or a self-intersecting sequence such as a
  * star that winds more than once). A vertex lying straight on an edge between
- * its neighbors is accepted.
+ * its neighbors is accepted, as are repeated consecutive vertices and a closed
+ * ring whose last vertex repeats the first; the turn at a repeated vertex is
+ * judged across the zero-length edge.
  *
  * Provides point-in-polygon containment testing via the winding number
  * algorithm.
@@ -97,17 +99,33 @@ template <typename T> void convex_polygon<T>::build_and_verify() {
         "points provided to kdtree::convex_polygon must be given in either counterclockwise or "
         "clockwise order and form a valid polygon in Euclidean space");
   };
-  // Examine the turn at every vertex, including the two that wrap around the
-  // end of the sequence. Vertex i turns from edge (v[i-1], v[i]) onto edge
-  // (v[i], v[i+1]), indices taken modulo n.
-  size_type const n = _points.size();
+  // Validate on the distinct vertices only: drop each vertex equal to its
+  // predecessor, including a final vertex that repeats the first (a closed
+  // ring). A repeated vertex is accepted, but a zero-length edge has no
+  // direction, so the turn at a repeated vertex is taken across it. _points
+  // itself keeps every vertex the caller gave.
+  std::vector<point> distinct;
+  distinct.reserve(_points.size());
+  for (point const &p : _points) {
+    if (distinct.empty() || !(p == distinct.back())) {
+      distinct.push_back(p);
+    }
+  }
+  while (distinct.size() > 1 && distinct.back() == distinct.front()) {
+    distinct.pop_back();
+  }
+  // Examine the turn at every distinct vertex, including the two that wrap
+  // around the end of the sequence. Vertex i turns from edge (v[i-1], v[i])
+  // onto edge (v[i], v[i+1]), indices taken modulo n.
+  size_type const n = distinct.size();
   bool counterclockwise = true;
   bool clockwise = true;
   bool colinear = true;
+  bool doubles_back = false;
   for (size_type i = 0; i < n; ++i) {
-    point const &prev = _points[(i + n - 1) % n];
-    point const &curr = _points[i];
-    point const &next = _points[(i + 1) % n];
+    point const &prev = distinct[(i + n - 1) % n];
+    point const &curr = distinct[i];
+    point const &next = distinct[(i + 1) % n];
     auto const turn = detail::relative_location(prev, curr, next);
     if (turn < 0) {
       counterclockwise = false;
@@ -117,12 +135,17 @@ template <typename T> void convex_polygon<T>::build_and_verify() {
       colinear = false;
     } else if (detail::direction_product(prev, curr, next) < 0) {
       // Collinear and doubling back: a zero-width spike, not a convex vertex.
-      throw not_convex();
+      doubles_back = true;
     }
   }
+  // Fewer than three distinct vertices are collinear too. The collinear
+  // diagnostic takes precedence: all-collinear input always doubles back.
   if (colinear) {
     throw std::runtime_error("points provided to kdtree::convex_polygon were all colinear, but "
                              "this does not result in a valid polygon in Euclidean space");
+  }
+  if (doubles_back) {
+    throw not_convex();
   }
   if (!counterclockwise && !clockwise) {
     throw not_convex();
@@ -138,8 +161,8 @@ template <typename T> void convex_polygon<T>::build_and_verify() {
   int previous_sign = 0;
   int first_sign = 0;
   for (size_type i = 0; i < n; ++i) {
-    point const &from = _points[i];
-    point const &to = _points[(i + 1) % n];
+    point const &from = distinct[i];
+    point const &to = distinct[(i + 1) % n];
     int const sign = (to[1] > from[1]) ? 1 : ((to[1] < from[1]) ? -1 : 0);
     if (sign == 0) {
       continue;
@@ -157,7 +180,7 @@ template <typename T> void convex_polygon<T>::build_and_verify() {
   if (dy_sign_changes != 2) {
     throw not_convex();
   }
-  _points.reserve(n + 1);
+  _points.reserve(_points.size() + 1);
   _points.push_back(_points.front());
   if (clockwise) {
     std::reverse(_points.begin(), _points.end());

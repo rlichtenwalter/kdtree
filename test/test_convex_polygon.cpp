@@ -118,6 +118,52 @@ TEST_CASE("convex_polygon rejects a collinear spike", "[polygon][construction]")
   REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(pts.begin(), pts.end()), std::runtime_error);
 }
 
+TEST_CASE("convex_polygon rejects a repeated reflex vertex", "[polygon][construction]") {
+  // Writing the reflex vertex (1,1) twice makes both raw turns around it zero;
+  // the turn must be taken across the zero-length edge.
+  std::vector<point> const doubled = {point(2.0, 0.0), point(2.0, 2.0), point(0.0, 2.0),
+                                      point(1.0, 1.0), point(1.0, 1.0), point(0.0, 0.0)};
+  REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(doubled.begin(), doubled.end()),
+                    std::runtime_error);
+  // A closed ring whose repeated endpoint is the reflex vertex.
+  std::vector<point> const ring = {point(1.0, 1.0), point(0.0, 0.0), point(2.0, 0.0),
+                                   point(2.0, 2.0), point(0.0, 2.0), point(1.0, 1.0)};
+  REQUIRE_THROWS_AS(kdtree::convex_polygon<double>(ring.begin(), ring.end()), std::runtime_error);
+}
+
+TEST_CASE("convex_polygon accepts repeated vertices and closed rings", "[polygon][construction]") {
+  std::vector<point> const ring = {point(0.0, 0.0), point(2.0, 0.0), point(2.0, 2.0),
+                                   point(0.0, 2.0), point(0.0, 0.0)};
+  kdtree::convex_polygon<double> const closed(ring.begin(), ring.end());
+  REQUIRE(closed.size() == 5);
+  REQUIRE(closed.contains(point(1.0, 1.0)));
+  REQUIRE_FALSE(closed.contains(point(3.0, 1.0)));
+
+  std::vector<point> const doubled = {point(0.0, 0.0), point(2.0, 0.0), point(2.0, 0.0),
+                                      point(2.0, 2.0), point(0.0, 2.0)};
+  kdtree::convex_polygon<double> const poly(doubled.begin(), doubled.end());
+  REQUIRE(poly.size() == 5);
+  REQUIRE(poly.contains(point(1.0, 1.0)));
+}
+
+TEST_CASE("convex_polygon reports all-collinear input as collinear", "[polygon][construction]") {
+  auto const message_for = [](std::vector<point> const &pts) {
+    std::string message;
+    try {
+      kdtree::convex_polygon<double> const poly(pts.begin(), pts.end());
+    } catch (std::runtime_error const &e) {
+      message = e.what();
+    }
+    return message;
+  };
+  std::string const expected = "points provided to kdtree::convex_polygon were all colinear, but "
+                               "this does not result in a valid polygon in Euclidean space";
+  REQUIRE(message_for({point(0.0, 0.0), point(1.0, 1.0), point(2.0, 2.0)}) == expected);
+  REQUIRE(message_for({point(0.0, 0.0), point(2.0, 2.0), point(1.0, 1.0), point(3.0, 3.0)}) ==
+          expected);
+  REQUIRE(message_for({point(0.0, 0.0), point(1.0, 1.0), point(1.0, 1.0)}) == expected);
+}
+
 TEST_CASE("convex_polygon accepts every rotation of a convex polygon", "[polygon][construction]") {
   std::vector<point> const hexagon = {point(2.0, 0.0),  point(1.0, 1.7),   point(-1.0, 1.7),
                                       point(-2.0, 0.0), point(-1.0, -1.7), point(1.0, -1.7)};
