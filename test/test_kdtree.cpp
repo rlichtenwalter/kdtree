@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -520,6 +522,54 @@ TEST_CASE("print_kdtree produces output", "[kdtree][print]") {
   std::ostringstream oss;
   kdtree::print_kdtree(oss, data.cbegin(), data.cend());
   REQUIRE_FALSE(oss.str().empty());
+}
+
+TEST_CASE("print_kdtree prints a single leaf bucket as one leaf", "[kdtree][print]") {
+  // Three points fit in the default leaf bucket, so make_kdtree leaves them
+  // unpartitioned. The printout must not invent a split that does not exist.
+  std::vector<kdtree::point<double, 2>> data = {{5.0, 5.0}, {1.0, 1.0}, {3.0, 3.0}};
+  kdtree::make_kdtree(data.begin(), data.end());
+
+  std::ostringstream oss;
+  kdtree::print_kdtree(oss, data.cbegin(), data.cend());
+  REQUIRE(oss.str() == "leaf [d=0,n=3]: (5,5) (1,1) (3,3)\n");
+}
+
+TEST_CASE("print_kdtree with LeafThreshold 1 prints every node", "[kdtree][print]") {
+  std::vector<kdtree::point<int, 2>> data = {{5, 5}, {1, 1}, {3, 3}};
+  kdtree::make_kdtree<1>(data.begin(), data.end());
+
+  std::ostringstream oss;
+  kdtree::print_kdtree<1>(oss, data.cbegin(), data.cend());
+  REQUIRE(oss.str() == "(3,3) [d=0,n=3]\n | (1,1) [d=1,n=1]\n | (5,5) [d=1,n=1]\n");
+}
+
+TEST_CASE("print_kdtree splits only where make_kdtree split", "[kdtree][print]") {
+  // With a bucket size of 2, five points split once at the x-median and leave
+  // two 2-point buckets. Bucket order is unspecified, so compare as sets.
+  std::vector<kdtree::point<int, 2>> data = {{1, 3}, {2, 7}, {-3, 6}, {4, 1}, {0, 0}};
+  kdtree::make_kdtree<2>(data.begin(), data.end());
+
+  std::ostringstream oss;
+  kdtree::print_kdtree<2>(oss, data.cbegin(), data.cend());
+  std::istringstream lines(oss.str());
+  std::string root;
+  std::string left;
+  std::string right;
+  std::string extra;
+  REQUIRE(std::getline(lines, root));
+  REQUIRE(std::getline(lines, left));
+  REQUIRE(std::getline(lines, right));
+  REQUIRE_FALSE(std::getline(lines, extra));
+
+  REQUIRE(root == "(1,3) [d=0,n=5]");
+  bool const left_ok =
+      left == " | leaf [d=1,n=2]: (-3,6) (0,0)" || left == " | leaf [d=1,n=2]: (0,0) (-3,6)";
+  bool const right_ok =
+      right == " | leaf [d=1,n=2]: (2,7) (4,1)" || right == " | leaf [d=1,n=2]: (4,1) (2,7)";
+  INFO(oss.str());
+  REQUIRE(left_ok);
+  REQUIRE(right_ok);
 }
 
 TEST_CASE("print_kdtree empty range produces no output", "[kdtree][print]") {
