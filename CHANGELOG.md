@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 No changes yet.
 
+## [3.3.0] - 2026-12-03
+
+### Changed
+
+- Bump pre-commit hooks: prettier 3.9.10 → 3.10.1, markdownlint-cli2 0.24.0 → 0.24.2
+
+### Fixed
+
+- `convex_polygon` now rejects a reflex vertex at the wrap-around or written twice, and self-intersecting stars such as a pentagram
+- `convex_polygon` too-few-points error message is no longer garbled
+- `print_kdtree` and the CLI tree printout show leaf buckets as `make_kdtree` builds them; `print_kdtree` takes `LeafThreshold`
+
 ## [3.2.2] - 2026-11-20
 
 ### Changed
@@ -203,7 +215,8 @@ No changes yet.
 - Support for custom coordinate types and dynamically-sized containers
 - Memory-efficient design with O(log n) stack overhead
 
-[Unreleased]: https://github.com/rlichtenwalter/kdtree/compare/v3.2.2...main
+[Unreleased]: https://github.com/rlichtenwalter/kdtree/compare/v3.3.0...main
+[3.3.0]: https://github.com/rlichtenwalter/kdtree/compare/v3.2.2...v3.3.0
 [3.2.2]: https://github.com/rlichtenwalter/kdtree/compare/v3.2.1...v3.2.2
 [3.2.1]: https://github.com/rlichtenwalter/kdtree/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/rlichtenwalter/kdtree/compare/v3.1.0...v3.2.0
